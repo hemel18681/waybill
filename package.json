@@ -1,0 +1,23 @@
+{
+  "name": "waybill",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Event-driven order processing on AWS (API Gateway, SNS, SQS, Lambda) with a live operations dashboard. Runs free locally, on LocalStack or in the AWS free tier.",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm run start:dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
+    "test": "npm test -w apps/api && npm test -w apps/web",
+    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
+    "build": "npm run build -w apps/api && npm run build -w apps/web",
+    "seed": "npm run seed -w apps/api",
+    "create-admin": "npm run create-admin -w apps/api --",
+    "package:lambda": "npm run package:lambda -w apps/api"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

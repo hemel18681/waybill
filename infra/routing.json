@@ -1,0 +1,6 @@
+{
+  "payments": ["order.placed", "order.cancelled", "order.shipped"],
+  "inventory": ["order.placed", "order.cancelled", "order.shipped"],
+  "orders": ["payment.authorized", "payment.declined", "stock.reserved", "stock.unavailable"],
+  "notifications": ["order.confirmed", "order.cancelled", "order.shipped"]
+}

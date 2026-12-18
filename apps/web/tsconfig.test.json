@@ -1,0 +1,13 @@
+{
+  "//": "Type-checks the app and its tests together. The tests run with Node\u2019s built-in runner (node --test), which strips the types itself.",
+  "extends": "./tsconfig.json",
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    ".next"
+  ]
+}

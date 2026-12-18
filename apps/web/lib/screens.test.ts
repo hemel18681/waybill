@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+/**
+ * The screen checklist from the plan, checked against the files. No browser runs here, so
+ * this proves each screen, state and brand file exists, not how it looks.
+ */
+const app = (path: string) => new URL(`../app/${path}`, import.meta.url);
+const read = (path: string) => readFileSync(app(path), 'utf8');
+
+const SCREENS: { page: string; title: string; titleFrom: string }[] = [
+  { page: '(app)/page.tsx', title: 'Overview', titleFrom: '(app)/layout.tsx' },
+  { page: '(app)/orders/page.tsx', title: 'Orders', titleFrom: '(app)/orders/layout.tsx' },
+  { page: '(app)/orders/[id]/page.tsx', title: 'Order', titleFrom: '(app)/orders/[id]/layout.tsx' },
+  { page: '(app)/queues/page.tsx', title: 'Queues', titleFrom: '(app)/queues/layout.tsx' },
+  { page: '(app)/events/page.tsx', title: 'Event log', titleFrom: '(app)/events/layout.tsx' },
+  { page: 'sign-in/page.tsx', title: 'Sign in', titleFrom: 'sign-in/layout.tsx' },
+  { page: 'store/page.tsx', title: 'Test store', titleFrom: 'store/layout.tsx' },
+  { page: 'store/orders/[id]/page.tsx', title: 'Your order', titleFrom: 'store/orders/[id]/layout.tsx' },
+  { page: 'store/inbox/page.tsx', title: 'Inbox', titleFrom: 'store/inbox/layout.tsx' },
+];
+
+test('every screen in the plan has a page and its own tab title', () => {
+  for (const s of SCREENS) {
+    assert.ok(existsSync(app(s.page)), `missing ${s.page}`);
+    assert.match(read(s.titleFrom), new RegExp(`(title|default): '${s.title}'`), `${s.titleFrom} should set the title "${s.title}"`);
+  }
+  assert.match(read('layout.tsx'), /template: '%s \| Waybill'/);
+});
+
+test('every tab title ends in "| Waybill", also on nested screens', () => {
+  // Next.js drops the parent's template below a layout whose title is a plain string, so any
+  // layout with a titled layout under it must pass the template on.
+  for (const s of SCREENS) {
+    const parts = s.titleFrom.split('/').slice(0, -1);
+    for (let i = 1; i < parts.length; i++) {
+      const parent = `${parts.slice(0, i).join('/')}/layout.tsx`;
+      if (!existsSync(app(parent)) || !/title:/.test(read(parent))) continue;
+      assert.match(read(parent), /template: '%s \| Waybill'/, `${parent} must keep the title template for ${s.titleFrom}`);
+    }
+  }
+});
+
+test('logo, favicon, home-screen icon and manifest are there', () => {
+  for (const f of ['icon.svg', 'apple-icon.tsx', 'manifest.ts']) assert.ok(existsSync(app(f)), `missing app/${f}`);
+  const ui = readFileSync(new URL('../components/ui.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /export function BrandMark/);
+  assert.match(ui, /export function Brand\(/);
+});
+
+test('loaders, 404 and error pages exist', () => {
+  for (const f of ['loading.tsx', '(app)/loading.tsx', 'store/loading.tsx', 'not-found.tsx', 'error.tsx', 'global-error.tsx']) {
+    assert.ok(existsSync(app(f)), `missing app/${f}`);
+  }
+  assert.match(read('error.tsx'), /^'use client'/);
+  assert.match(read('global-error.tsx'), /<html/);
+});
+
+test('every list screen has a loading, error and empty state', () => {
+  for (const page of ['(app)/page.tsx', '(app)/orders/page.tsx', '(app)/events/page.tsx', '(app)/queues/page.tsx', 'store/page.tsx', 'store/inbox/page.tsx']) {
+    const src = read(page);
+    assert.match(src, /<Loading /, `${page}: no loading state`);
+    assert.match(src, /<ErrorNote /, `${page}: no error state`);
+    assert.ok(/<Empty /.test(src) || /total === 0/.test(src), `${page}: no empty state`);
+  }
+  for (const page of ['(app)/orders/[id]/page.tsx', 'store/orders/[id]/page.tsx']) {
+    assert.match(read(page), /status === 404/, `${page}: no "not found" state`);
+  }
+});
+
+test('spinner and page loader respect reduced motion', () => {
+  const css = read('globals.css');
+  const reduced = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.match(reduced, /\.spinner/);
+  assert.match(reduced, /\.page-loader-bar/);
+});

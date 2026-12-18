@@ -1,0 +1,72 @@
+# Everything on your machine, free, no AWS account.
+#
+#   docker compose up --build
+#     Postgres, the API (SNS and SQS inside the process, workers polling) and the dashboard.
+#
+#   BUS=aws docker compose --profile aws up --build
+#     The same, but the API talks to real SNS and SQS APIs in LocalStack (BUS=aws),
+#     so you see the message attributes, filter policies, redrive and dead-letter queues
+#     behave the way they do on AWS.
+#
+#   docker compose exec api node dist/scripts/seed.js     (60 sample orders and an admin user)
+#
+# Dashboard http://localhost:3000, test store http://localhost:3000/store
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: waybill
+      POSTGRES_PASSWORD: waybill
+      POSTGRES_DB: waybill
+    ports: ['5432:5432']
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U waybill']
+      interval: 5s
+      retries: 10
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    depends_on:
+      db: { condition: service_healthy }
+      # Only waited for when the aws profile is on.
+      localstack: { condition: service_healthy, required: false }
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://waybill:waybill@db:5432/waybill
+      APP_URL: http://localhost:3000
+      PUBLIC_DASHBOARD: 'true'
+      BUS: ${BUS:-memory}
+      # Used only when BUS=aws. LocalStack takes any keys; these are not secrets.
+      AWS_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SNS_TOPIC_ARN: arn:aws:sns:us-east-1:000000000000:waybill-orders
+      VISIBILITY_TIMEOUT_SECONDS: '5'
+    ports: ['3001:3001']
+
+  localstack:
+    profiles: ['aws']
+    image: localstack/localstack:4
+    environment:
+      SERVICES: sns,sqs
+    ports: ['4566:4566']
+    volumes:
+      - ./infra/localstack/init.sh:/etc/localstack/init/ready.d/init.sh:ro
+      - ./infra/routing.json:/etc/waybill/routing.json:ro
+    healthcheck:
+      # Healthy once init.sh has made the last queue.
+      test: ['CMD-SHELL', 'awslocal sqs get-queue-url --queue-name waybill-notifications-dlq']
+      interval: 5s
+      retries: 30
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args: { API_ORIGIN: 'http://api:3001' }
+    ports: ['3000:3000']
+
+volumes:
+  db:

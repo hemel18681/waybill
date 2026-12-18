@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: waybill
+          POSTGRES_PASSWORD: waybill
+          POSTGRES_DB: waybill
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U waybill" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Tests on PGlite and the in-memory bus (no servers, no network)
+        run: npm test
+      - name: API tests on Postgres 16
+        run: npm test -w apps/api
+        env:
+          TEST_DATABASE_URL: postgres://waybill:waybill@localhost:5432/waybill
+      - run: npm run build
+      - name: Lambda bundle
+        run: npm run package:lambda
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lambda
+          path: infra/build/lambda.zip
+
+  localstack:
+    # The same order flow against real SNS and SQS APIs, in LocalStack.
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: BUS=aws docker compose --profile aws up --build --wait db localstack api
+      - name: Place an order and wait for it to be confirmed
+        run: |
+          set -e
+          product=$(curl -sf localhost:3001/api/store/products | jq -r '.products[0].id // empty')
+          if [ -z "$product" ]; then docker compose exec -T api node dist/scripts/seed.js; product=$(curl -sf localhost:3001/api/store/products | jq -r '.products[0].id'); fi
+          id=$(curl -sf -X POST localhost:3001/api/store/orders -H 'Content-Type: application/json' -H "Idempotency-Key: ci-$GITHUB_RUN_ID" \
+            -d "{\"customerName\":\"CI\",\"card\":\"tok_approve\",\"lines\":[{\"productId\":\"$product\",\"qty\":1}]}" | jq -r .order.id)
+          for i in $(seq 1 30); do
+            status=$(curl -sf localhost:3001/api/store/orders/$id | jq -r .order.status)
+            echo "try $i: $status"
+            [ "$status" = confirmed ] && exit 0
+            sleep 2
+          done
+          docker compose logs api localstack
+          exit 1
+      - if: always()
+        run: docker compose --profile aws down -v
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Formatting (shown, not enforced)
+        run: terraform fmt -recursive -diff -check infra/terraform || true
+      - run: terraform -chdir=infra/terraform init -backend=false
+      - run: terraform -chdir=infra/terraform validate
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/api/Dockerfile -t waybill-api .
+      - run: docker build -f apps/web/Dockerfile --build-arg API_ORIGIN=http://api:3001 -t waybill-web .
