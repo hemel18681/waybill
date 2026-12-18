@@ -54,6 +54,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: BUS=aws docker compose --profile aws up --build --wait db localstack api
+      - if: failure()
+        run: docker compose --profile aws logs localstack api
       - name: Place an order and wait for it to be confirmed
         run: |
           set -e

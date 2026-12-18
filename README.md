@@ -140,6 +140,8 @@ BUS=aws docker compose --profile aws up --build
 
 LocalStack runs `infra/localstack/init.sh` on start, which makes the topic, the queues, the dead-letter queues and the filtered subscriptions from `infra/routing.json`. The API then publishes to SNS and polls SQS like it would on AWS.
 
+The compose file pins LocalStack to `4.12`, the last Community release that runs without a LocalStack account. Newer images need a free LocalStack account and `LOCALSTACK_AUTH_TOKEN`.
+
 ### AWS (free tier)
 
 ```bash

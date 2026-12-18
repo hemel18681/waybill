@@ -48,7 +48,9 @@ services:
 
   localstack:
     profiles: ['aws']
-    image: localstack/localstack:4
+    # Pinned to the last free Community release: newer LocalStack images need a LocalStack account
+    # and LOCALSTACK_AUTH_TOKEN (from March 2026). With a token you can move to a newer tag.
+    image: localstack/localstack:4.12
     environment:
       SERVICES: sns,sqs
     ports: ['4566:4566']
