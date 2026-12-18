@@ -24,9 +24,16 @@ types.setTypeParser(20, (v) => Number(v));
 export class PgDb implements Db {
   readonly kind = 'postgres' as const;
   private readonly pool: Pool;
+  private closing = false;
 
   constructor(connectionString: string) {
     this.pool = new Pool({ connectionString, max: 10 });
+    // An idle connection can be cut by the server (a restart, a failover, or a test dropping its
+    // database). Without a listener that error would crash the process; the pool already drops the
+    // broken connection and opens a new one on the next query.
+    this.pool.on('error', (err) => {
+      if (!this.closing) console.warn(`Database connection lost: ${err.message}`);
+    });
   }
 
   async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -59,6 +66,7 @@ export class PgDb implements Db {
   }
 
   async close() {
+    this.closing = true;
     await this.pool.end();
   }
 }
