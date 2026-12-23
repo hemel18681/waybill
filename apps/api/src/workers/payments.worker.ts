@@ -20,6 +20,9 @@ export const paymentsWorker: Worker<ChargeResult | null> = {
     // Already decided (a redelivery) or cancelled first: no need to call the provider at all.
     const [existing] = await db.query('select 1 from payments where order_id = $1', [event.orderId]);
     if (existing) return null;
+    // The order was cancelled while this message waited (a paused queue, a slow retry): charge nothing.
+    const [order] = await db.query<{ status: string }>('select status from orders where id = $1', [event.orderId]);
+    if (order?.status === 'cancelled') return null;
     const d = event.data as unknown as Placed;
     return authorize(
       db,
@@ -34,6 +37,12 @@ export const paymentsWorker: Worker<ChargeResult | null> = {
 
     if (event.type === 'order.placed') {
       if (payment) return; // decided before, or voided by an earlier cancel
+      // Messages in one batch run side by side, so the cancel may not have left its marker yet.
+      const [order] = await tx.query<{ status: string }>('select status from orders where id = $1', [event.orderId]);
+      if (order?.status === 'cancelled') {
+        await tx.query(`insert into payments (order_id, status, amount_cents, reason, created_at, updated_at) values ($1, 'voided', 0, 'Cancelled before payment', $2, $2)`, [event.orderId, now]);
+        return;
+      }
       if (!charge) throw new Error('No provider answer for a new payment');
       const d = event.data as unknown as Placed;
       const status = charge.approved ? 'authorized' : 'declined';
