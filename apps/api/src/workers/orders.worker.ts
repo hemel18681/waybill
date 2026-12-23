@@ -30,10 +30,13 @@ export const ordersWorker: Worker = {
       case 'stock.reserved':
         stock = 'reserved';
         break;
-      case 'stock.unavailable':
+      case 'stock.unavailable': {
         stock = 'unavailable';
-        failure = `Out of stock: ${String(event.data.productId ?? 'an item')}`;
+        // Name the product the way the shopper saw it, not by its id.
+        const [product] = await tx.query<{ name: string }>('select name from products where id = $1', [String(event.data.productId ?? '')]);
+        failure = `Out of stock: ${product?.name ?? 'one of the items'}`;
         break;
+      }
       default:
         return;
     }

@@ -36,6 +36,8 @@ export interface Settings {
   paymentProviderDown: boolean;
   paused: QueueName[];
   slowPaymentMs: number;
+  /** While the provider switch is off, payment messages wait in their queue without using up a try. */
+  holdWhileProviderDown: boolean;
 }
 
 export async function writeEvent(tx: Queryable, e: Envelope): Promise<void> {
@@ -55,12 +57,16 @@ export function emitter(tx: Queryable, producer: string, now: Date, cause: Envel
 }
 
 export async function loadSettings(db: Queryable, slowPaymentMs: number): Promise<Settings> {
-  const rows = await db.query<{ key: string; value: unknown }>(`select key, value from settings where key in ('payment_provider_down', 'paused')`);
+  const rows = await db.query<{ key: string; value: unknown }>(
+    `select key, value from settings where key in ('payment_provider_down', 'paused', 'slow_payment_ms', 'hold_while_provider_down')`,
+  );
   const get = (k: string) => rows.find((r) => r.key === k)?.value;
+  const slow = get('slow_payment_ms');
   return {
     paymentProviderDown: get('payment_provider_down') === true,
     paused: (Array.isArray(get('paused')) ? get('paused') : []) as QueueName[],
-    slowPaymentMs,
+    slowPaymentMs: typeof slow === 'number' ? slow : slowPaymentMs,
+    holdWhileProviderDown: get('hold_while_provider_down') !== false,
   };
 }
 

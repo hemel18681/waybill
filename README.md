@@ -67,6 +67,11 @@ Screenshots and a live demo link are coming soon. To see it now, follow the [qui
 - **Test store:** products, a quantity picker, the test cards, live order tracking for the shopper, and a demo inbox where the order emails land (nothing is really sent).
 - **Security:** scrypt passwords, hashed session tokens in an HTTP-only cookie, CSRF protection (JSON only, allowed origins only), rate limits with a tighter one on the store, an hourly cap on store orders for a public demo, API Gateway throttling, least-privilege IAM for the Lambdas, and config that refuses to start in production without a database.
 - **Public demo mode:** `PUBLIC_DASHBOARD=true` lets anyone look around read-only and use the store. Changes need a sign-in.
+- **Operations screens:** Dead letters from every queue on one page (retry or discard with a reason, one or many), Stuck orders (still in progress after 2 minutes, with why) and auto-cancel after 10 minutes, Products and stock, Metrics over 1 hour, 24 hours and 7 days, the Outbox, a Trace of each order as a waterfall, Alerts (dead letters, stuck orders, provider off, slow confirms) with an optional Slack or Discord webhook, and an Activity log of who changed what.
+- **People and roles:** viewers look, operators retry, cancel, ship, pause and restock, admins also manage people, settings and the demo data. Everyone can change their own password; a role change or disabled access signs the person out at once.
+- **Settings in the app:** retry wait and tries before dead letters (in-memory bus), stuck and auto-cancel times, the slow card, burst size, hourly store cap, public dashboard, and a typed-RESET reset of the demo data.
+- **Shopper side:** tracking shows refunds, items put back and shipping; shoppers find an order by number and first name; "My emails" shows the emails for orders placed in that browser.
+- **Provider outages without lost tries:** while the test payment provider is switched off, payment messages wait in their queue without using up tries (on by default; on AWS a long outage still dead-letters, as SQS can't give a try back).
 
 ## Phone and desktop
 
@@ -118,12 +123,22 @@ You need Node 22.18 or newer.
 
 ```bash
 npm install
-npm run seed          # 60 sample orders and an admin user (admin@waybill.dev / waybill-demo-1)
+cp .env.example .env  # optional: the defaults below work without it (Windows: copy .env.example .env)
+npm run seed          # 2 hours of sample orders and an admin user (admin@waybill.dev / waybill-demo-1)
 npm run dev:api       # http://localhost:3001, SNS and SQS run inside the process
 npm run dev:web       # http://localhost:3000, test store at /store
 ```
 
-Data lives in `apps/api/.data/pglite`. Change the admin with `SEED_EMAIL` and `SEED_PASSWORD`, or `npm run create-admin -- you@example.com`.
+Other ports: set `PORT` and `APP_URL` in `.env` for the API (for example `PORT=3501`, `APP_URL=http://localhost:3500`), then start the web app with the same pair:
+
+```bash
+# macOS and Linux
+API_ORIGIN=http://localhost:3501 PORT=3500 npm run dev:web
+# Windows PowerShell
+$env:API_ORIGIN="http://localhost:3501"; $env:PORT="3500"; npm run dev:web
+```
+
+The `.env` file lives in the repository root, not in `apps/api`. Data lives in `apps/api/.data/pglite`. Change the admin with `SEED_EMAIL` and `SEED_PASSWORD`, or `npm run create-admin -- you@example.com`.
 
 ### Docker, with Postgres
 

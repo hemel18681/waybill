@@ -12,7 +12,13 @@ export interface RunDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-export type Outcome = { outcome: 'ok' | 'duplicate' } | { outcome: 'failed'; error: string };
+export type Outcome =
+  | { outcome: 'ok' | 'duplicate' }
+  | { outcome: 'failed'; error: string }
+  /** Put back on the queue without using up a try: the payment provider is switched off and the operator chose to wait. */
+  | { outcome: 'held'; error: string };
+
+export const HELD_MESSAGE = 'Waiting: the payment provider is switched off';
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -46,12 +52,16 @@ export async function processMessage(deps: RunDeps, queue: QueueName, body: stri
       return { outcome: 'duplicate' };
     }
 
+    const settings = await loadSettings(deps.db, deps.slowPaymentMs);
+    if (queue === 'payments' && event.type === 'order.placed' && settings.paymentProviderDown && settings.holdWhileProviderDown) {
+      return { outcome: 'held', error: HELD_MESSAGE };
+    }
     const base: HandlerContext = {
       event,
       attempt,
       now: deps.clock.now(),
       db: deps.db,
-      settings: await loadSettings(deps.db, deps.slowPaymentMs),
+      settings,
       sleep: deps.sleep ?? realSleep,
     };
     const prepared = worker.prepare ? await worker.prepare(base) : undefined;

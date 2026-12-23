@@ -41,12 +41,14 @@ export interface MessageBus {
   /** The worker finished: delete the message. */
   ack(queue: QueueName, message: ReceivedMessage): Promise<void>;
   /** The worker failed: leave it, so the queue shows it again after the visibility timeout. */
-  fail(queue: QueueName, message: ReceivedMessage): Promise<void>;
+  fail(queue: QueueName, message: ReceivedMessage, options?: { countTry?: boolean }): Promise<void>;
   stats(): Promise<QueueStats[]>;
   deadLetters(queue: QueueName, limit: number): Promise<DeadLetter[]>;
   /** Moves dead letters back to their queue with a fresh attempt count. `ids` empty means all. Returns how many moved. */
   redrive(queue: QueueName, ids: string[]): Promise<number>;
   discard(queue: QueueName, ids: string[]): Promise<number>;
+  /** Deletes every waiting and dead message (Reset demo data). */
+  purge(queue: QueueName): Promise<void>;
   close?(): Promise<void>;
 }
 

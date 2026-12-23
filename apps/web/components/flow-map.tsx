@@ -22,7 +22,7 @@ export function FlowMap({ queues, link = true }: { queues: QueueRow[]; link?: bo
             const state = laneState(q);
             const waiting = parcels(q.visible);
             const working = parcels(q.inFlight, 4);
-            const label = `${q.label}: ${STATE_WORD[state]}, ${laneNote(q).toLowerCase()}, ${q.deadLetters} returned.`;
+            const label = `${q.label}: ${STATE_WORD[state]}, ${laneNote(q).toLowerCase()}, ${q.deadLetters} in dead letters.`;
             const body = (
               <>
                 <div className="lane-name">
@@ -41,12 +41,12 @@ export function FlowMap({ queues, link = true }: { queues: QueueRow[]; link?: bo
                 </div>
                 <div className={`bin ${q.deadLetters > 0 ? 'full' : ''}`} aria-hidden="true">
                   <strong className="num">{q.deadLetters}</strong>
-                  returned
+                  dead
                 </div>
               </>
             );
             return link ? (
-              <Link key={q.queue} href={`/queues#${q.queue}`} className="lane" data-state={state} aria-label={label}>
+              <Link key={q.queue} href={q.deadLetters > 0 ? '/dead-letters' : `/queues#${q.queue}`} className="lane" data-state={state} aria-label={label}>
                 {body}
               </Link>
             ) : (
@@ -65,7 +65,7 @@ export function FlowMap({ queues, link = true }: { queues: QueueRow[]; link?: bo
           <i className="parcel moving" /> Being handled
         </span>
         <span>
-          <i className="bin-key" /> Returned after 3 tries
+          <i className="bin-key" /> Dead letters: failed every try
         </span>
       </div>
     </div>

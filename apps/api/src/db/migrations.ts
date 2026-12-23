@@ -173,4 +173,47 @@ export const migrations: { id: string; sql: string }[] = [
       );
     `,
   },
+  {
+    id: '002_operations',
+    sql: `
+      -- Roles: viewers look, operators run the pipeline, admins also manage people and settings.
+      alter table users add column role text not null default 'admin' check (role in ('viewer', 'operator', 'admin'));
+      alter table users add column disabled_at timestamptz;
+
+      -- Who changed what, for the Activity page. Written by the API, never by a worker.
+      create table activity (
+        id bigserial primary key,
+        at timestamptz not null,
+        user_id uuid,
+        user_name text not null,
+        action text not null,
+        target text,
+        detail text
+      );
+      create index activity_by_time on activity (at desc, id desc);
+
+      -- Alerts the monitor opened, and when each one cleared.
+      create table alerts (
+        id bigserial primary key,
+        rule text not null,
+        message text not null,
+        opened_at timestamptz not null,
+        closed_at timestamptz,
+        delivery text
+      );
+      create index alerts_open on alerts (rule) where closed_at is null;
+
+      create index orders_pending on orders (created_at) where status = 'pending';
+    `,
+  },
+  {
+    id: '003_product_names_in_reasons',
+    sql: `
+      -- Older versions named the product by its id in out-of-stock reasons; use the name people see.
+      update orders o set cancel_reason = 'Out of stock: ' || p.name
+      from products p where o.cancel_reason = 'Out of stock: ' || p.id;
+      -- Stock is shown beside every product, so the old "Last few in stock" description could contradict it.
+      update products set description = 'Small batch, 1 litre' where id = 'kettle-gooseneck' and description = 'Last few in stock';
+    `,
+  },
 ];

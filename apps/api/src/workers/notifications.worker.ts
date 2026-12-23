@@ -20,15 +20,20 @@ export const notificationsWorker: Worker = {
     if (!order) throw new Error(`Order ${event.orderId} not found`);
     const [sent] = await tx.query('select 1 from emails where order_id = $1 and kind = $2', [event.orderId, kind]);
     if (sent) return;
+    // Was the card approved before the cancel? Then the email says it was refunded, not "not charged".
+    const [paid] = kind === 'cancelled' ? await tx.query<{ status: string }>(`select status from payments where order_id = $1`, [event.orderId]) : [];
+    const charged = paid && ['authorized', 'refunded', 'captured'].includes(paid.status);
 
     const ref = `#${order.number}`;
     const total = money(order.total_cents, order.currency);
     const first = order.customer_name.split(' ')[0] || 'there';
     const text = {
-      confirmed: { subject: `Order ${ref} confirmed`, body: `Hi ${first},\n\nThanks for your order ${ref}. Your payment of ${total} is approved and your items are set aside.\nWe'll write again when it ships.` },
+      confirmed: { subject: `Order ${ref} confirmed`, body: `Hi ${first},\n\nThanks for your order ${ref}. Your payment of ${total} is approved and your items are set aside.\nWe'll write again when it ships. You can follow it on your order page.` },
       cancelled: {
         subject: `Order ${ref} cancelled`,
-        body: `Hi ${first},\n\nWe couldn't complete order ${ref}: ${String(event.data.reason ?? 'it was cancelled')}.\nYou have not been charged; any amount held on your card has been released.`,
+        body: `Hi ${first},\n\nWe couldn't complete order ${ref}: ${String(event.data.reason ?? 'it was cancelled')}.\n${
+          charged ? `The ${total} approved on your card is being refunded in full.` : 'Nothing was taken from your card.'
+        }\nYou can see every step on your order page.`,
       },
       shipped: { subject: `Order ${ref} is on its way`, body: `Hi ${first},\n\nOrder ${ref} has shipped. ${total} has now been taken from your card.` },
     }[kind];

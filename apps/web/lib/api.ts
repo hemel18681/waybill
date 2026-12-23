@@ -16,7 +16,7 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
  * Calls the API through this app's /api proxy. Mutations always send JSON: the API
  * refuses anything else, which is what keeps forms on other sites from posting here.
  */
-export const OFFLINE_MESSAGE = 'Could not reach the server. Check that the API is running, then try again.';
+export const OFFLINE_MESSAGE = "Waybill's API isn't answering. Check that it is running (npm run dev:api), then try again.";
 
 export async function api<T>(path: string, init: { method?: Method; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
@@ -37,7 +37,11 @@ export async function api<T>(path: string, init: { method?: Method; body?: unkno
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   const data = text ? safeJson(text) : undefined;
-  if (!res.ok) throw toApiError(res.status, data);
+  if (!res.ok) {
+    // The web app's proxy answers 500/502/504 with plain text when the API isn't running.
+    if (res.status >= 500 && isPlainText(text)) throw new ApiError(0, OFFLINE_MESSAGE);
+    throw toApiError(res.status, data);
+  }
   return data as T;
 }
 
@@ -61,6 +65,11 @@ export function defaultMessage(status: number): string {
 /** A fresh key per checkout attempt. Kept across retries of the same attempt so a double click makes one order. */
 export function newIdempotencyKey(prefix = 'web'): string {
   return `${prefix}-${crypto.randomUUID()}`;
+}
+
+function isPlainText(text: string): boolean {
+  const t = text.trim();
+  return !t.startsWith('{') && !t.startsWith('[');
 }
 
 function safeJson(text: string): unknown {

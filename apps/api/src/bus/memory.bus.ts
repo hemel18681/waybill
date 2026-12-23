@@ -25,7 +25,7 @@ export class MemoryBus implements MessageBus {
 
   constructor(
     private readonly clock: Clock,
-    private readonly options: { visibilityTimeoutMs: number; maxReceives: number },
+    private options: { visibilityTimeoutMs: number; maxReceives: number },
   ) {
     for (const q of QUEUES) this.queues.set(q, { live: [], dead: [] });
   }
@@ -69,8 +69,24 @@ export class MemoryBus implements MessageBus {
     if (i >= 0) q.live.splice(i, 1);
   }
 
-  async fail(): Promise<void> {
-    // Nothing to do: the message becomes visible again when its visibility timeout ends.
+  /** The message becomes visible again when its visibility timeout ends. A held message gets its try back. */
+  async fail(queue: QueueName, message: ReceivedMessage, options: { countTry?: boolean } = {}): Promise<void> {
+    if (options.countTry !== false) return;
+    const m = this.q(queue).live.find((x) => x.messageId === message.messageId && x.receipt === message.receipt);
+    if (m && m.receiveCount > 0) m.receiveCount -= 1;
+  }
+
+  /** Settings can change the timeout and the number of tries while the app runs (memory bus only). */
+  configure(options: Partial<{ visibilityTimeoutMs: number; maxReceives: number }>) {
+    this.options = { ...this.options, ...options };
+  }
+
+  get limits() {
+    return { ...this.options };
+  }
+
+  async purge(queue: QueueName): Promise<void> {
+    this.queues.set(queue, { live: [], dead: [] });
   }
 
   async stats(): Promise<QueueStats[]> {

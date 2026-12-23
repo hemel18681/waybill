@@ -11,6 +11,8 @@ export interface PumpResult {
   ok: number;
   duplicate: number;
   failed: number;
+  /** Put back without using a try (payment provider switched off). Not counted as work. */
+  held: number;
 }
 
 /**
@@ -46,13 +48,14 @@ export class Pipeline {
 
   /** Receives one batch from a queue and handles it, messages in parallel. */
   async pump(queue: QueueName, waitSeconds = 0): Promise<PumpResult> {
-    const result: PumpResult = { ok: 0, duplicate: 0, failed: 0 };
+    const result: PumpResult = { ok: 0, duplicate: 0, failed: 0, held: 0 };
     const messages = await this.bus.receive(queue, 10, waitSeconds);
     await Promise.all(
       messages.map(async (m) => {
         const r = await processMessage({ db: this.db, clock: this.clock, ...this.deps }, queue, m.body, m.receiveCount);
         result[r.outcome] += 1;
         if (r.outcome === 'failed') await this.bus.fail(queue, m);
+        else if (r.outcome === 'held') await this.bus.fail(queue, m, { countTry: false });
         else await this.bus.ack(queue, m);
       }),
     );
@@ -64,7 +67,7 @@ export class Pipeline {
    * for a visibility timeout stay where they are; tests move the clock to let them through.
    */
   async settle(maxRounds = 50): Promise<PumpResult> {
-    const total: PumpResult = { ok: 0, duplicate: 0, failed: 0 };
+    const total: PumpResult = { ok: 0, duplicate: 0, failed: 0, held: 0 };
     for (let round = 0; round < maxRounds; round++) {
       let work = await this.relay();
       const { paused } = await loadSettings(this.db, 0);
@@ -74,6 +77,7 @@ export class Pipeline {
         total.ok += r.ok;
         total.duplicate += r.duplicate;
         total.failed += r.failed;
+        total.held += r.held;
         work += r.ok + r.duplicate + r.failed;
       }
       if (work === 0) return total;

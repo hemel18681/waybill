@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export const metadata = { title: 'Inbox' };
+export const metadata = { title: 'My emails' };
 
 export default function Layout({ children }: { children: ReactNode }) {
   return children;

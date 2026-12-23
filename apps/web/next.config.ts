@@ -13,6 +13,8 @@ const securityHeaders = [
 const config: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  // The dev-mode badge sat on top of Sign out and the store's basket total.
+  devIndicators: false,
   async rewrites() {
     return [
       { source: '/api/:path*', destination: `${api}/api/:path*` },

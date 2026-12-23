@@ -5,6 +5,7 @@ import { Clock, CLOCK } from '../common/clock';
 import { nameSchema, emailSchema } from '../common/validation';
 import { DB, Db, Queryable } from '../db/db';
 import { newEnvelope } from '../events/envelope';
+import { QUEUES } from '../events/routing';
 import { PipelineService } from '../pipeline/pipeline.service';
 import { writeEvent } from '../workers/context';
 import { CARD_TOKENS } from '../workers/fake-provider';
@@ -67,11 +68,22 @@ type OrderRow = {
   version: number;
 };
 
+/**
+ * Payment and stock come from the payments and inventory workers' own tables, which follow a
+ * refund, a capture or a release. The order row only records what the saga heard while deciding.
+ */
 const SUMMARY_SQL = `
-  select o.id, o.number, o.source, o.customer_name, o.customer_email, o.status, o.payment_state, o.stock_state,
+  select o.id, o.number, o.source, o.customer_name, o.customer_email, o.status,
+         coalesce(p.status, o.payment_state) as payment_state, coalesce(h.status, o.stock_state) as stock_state,
          o.total_cents, o.currency, o.cancel_reason, o.card, o.created_at, o.confirmed_at, o.cancelled_at, o.shipped_at, o.version,
          (select coalesce(sum(qty), 0)::int from order_lines l where l.order_id = o.id) as items
-  from orders o`;
+  from orders o
+  left join payments p on p.order_id = o.id
+  left join stock_holds h on h.order_id = o.id`;
+
+const STATUS_WORDS: Record<string, string> = { pending: 'still in progress', confirmed: 'confirmed', cancelled: 'already cancelled', shipped: 'already shipped' };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class OrdersService {
@@ -172,6 +184,34 @@ export class OrdersService {
     return { total: count, orders: rows.map(toSummary) };
   }
 
+  /** An order by its id or its number (#66 or 66). Anything else is simply not found. */
+  async resolve(ref: string): Promise<string> {
+    const r = String(ref ?? '').trim().replace(/^#/, '');
+    if (UUID.test(r)) return r.toLowerCase();
+    if (/^\d{1,9}$/.test(r)) {
+      const [row] = await this.db.query<{ id: string }>('select id from orders where number = $1', [Number(r)]);
+      if (row) return row.id;
+    }
+    throw new NotFoundException('Order not found');
+  }
+
+  /** Dead letters that belong to one order, so its page can say a message is waiting there. */
+  async deadLettersFor(id: string) {
+    const out: { queue: string; messageId: string; eventType: string; receiveCount: number }[] = [];
+    for (const queue of QUEUES) {
+      const dead = await this.pipeline.bus.deadLetters(queue, 100);
+      for (const m of dead) {
+        try {
+          const e = JSON.parse(m.body);
+          if (e.orderId === id) out.push({ queue, messageId: m.messageId, eventType: String(e.type), receiveCount: m.receiveCount });
+        } catch {
+          // Not an event: it can't belong to this order.
+        }
+      }
+    }
+    return out;
+  }
+
   async summary(q: Queryable, id: string): Promise<OrderSummary | null> {
     const [row] = await q.query<OrderRow>(`${SUMMARY_SQL} where o.id = $1`, [id]);
     return row ? toSummary(row) : null;
@@ -226,11 +266,11 @@ export class OrdersService {
   }
 
   /** Operator cancel. A pending order's late payment or stock is undone by the workers when they hear order.cancelled. */
-  async cancel(id: string, reason: string | null) {
-    await this.transition(id, ['pending', 'confirmed'], 'cancelled', async (tx, now) => {
+  async cancel(id: string, reason: string | null, by: 'operator' | 'timeout' = 'operator') {
+    await this.transition(id, by === 'timeout' ? ['pending'] : ['pending', 'confirmed'], 'cancelled', async (tx, now) => {
       const why = reason ?? 'Cancelled by an operator';
       await tx.query('update orders set cancel_reason = $2, cancelled_at = $3 where id = $1', [id, why, now]);
-      return { type: 'order.cancelled' as const, data: { reason: why, by: 'operator' } };
+      return { type: 'order.cancelled' as const, data: { reason: why, by } };
     });
     return this.summary(this.db, id);
   }
@@ -253,7 +293,7 @@ export class OrdersService {
       const now = this.clock.now();
       const [row] = await tx.query<{ status: string; version: number }>('select status, version from orders where id = $1 for update', [id]);
       if (!row) throw new NotFoundException('Order not found');
-      if (!from.includes(row.status)) throw new ConflictException(`A ${row.status} order can't be ${to}`);
+      if (!from.includes(row.status)) throw new ConflictException(`This order is ${STATUS_WORDS[row.status] ?? row.status}, so it can't be ${to === 'shipped' ? 'shipped' : 'cancelled'}. Reload to see it.`);
       const updated = await tx.query('update orders set status = $3, version = version + 1, updated_at = $4 where id = $1 and version = $2 returning id', [id, row.version, to, now]);
       if (!updated.length) throw new ConflictException('The order changed while you were looking at it. Reload and try again.');
       const event = await extra(tx, now);

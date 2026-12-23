@@ -1,5 +1,6 @@
 import { PublishBatchCommand, SNSClient } from '@aws-sdk/client-sns';
 import {
+  PurgeQueueCommand,
   DeleteMessageBatchCommand,
   DeleteMessageCommand,
   GetQueueAttributesCommand,
@@ -81,6 +82,12 @@ export class AwsBus implements MessageBus {
 
   async fail(): Promise<void> {
     // Leave it: SQS shows it again after the visibility timeout and moves it to the DLQ after maxReceiveCount.
+    // SQS can't give a held message its try back, so on AWS a long provider outage still dead-letters.
+  }
+
+  async purge(queue: QueueName): Promise<void> {
+    await this.o.sqs.send(new PurgeQueueCommand({ QueueUrl: await this.url(queue) })).catch(() => undefined);
+    await this.o.sqs.send(new PurgeQueueCommand({ QueueUrl: await this.url(queue, true) })).catch(() => undefined);
   }
 
   async stats(): Promise<QueueStats[]> {

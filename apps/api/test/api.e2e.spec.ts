@@ -64,7 +64,7 @@ describe('API', () => {
     it('explains what is wrong with a bad order', async () => {
       const c = await t.signedIn();
       const missingKey = await c.post('/orders', order()).expect(400);
-      expect(missingKey.body.fields._).toMatch(/Idempotency-Key/);
+      expect(missingKey.body.fields['Idempotency-Key']).toMatch(/Idempotency-Key/);
       const bad = await c.post('/orders', order({ card: '4242424242424242', lines: [{ productId: 'mug', qty: 0 }] }), { 'Idempotency-Key': 'key-00000002' }).expect(400);
       expect(Object.keys(bad.body.fields)).toEqual(expect.arrayContaining(['card', 'lines.0.qty']));
       await c.post('/orders', order({ lines: [{ productId: 'nope', qty: 1 }] }), { 'Idempotency-Key': 'key-00000003' }).expect(404);
@@ -100,7 +100,7 @@ describe('API', () => {
   describe('operations', () => {
     it('reports queue depths, dead letters with their last error, and redrives them', async () => {
       const c = await t.signedIn();
-      await c.put('/ops/settings', { paymentProviderDown: true }).expect(200);
+      await c.put('/ops/settings', { paymentProviderDown: true, holdWhileProviderDown: false }).expect(200);
       await t.place();
       await t.settle();
       for (let i = 0; i < 3; i++) await t.retryRound();
@@ -160,10 +160,12 @@ describe('API', () => {
       expect(track.body.steps.map((s: any) => [s.label, s.state])).toEqual([
         ['Order received', 'done'],
         ['Payment declined', 'failed'],
-        ['Stock set aside', 'done'],
+        ['Items set aside', 'done'],
         ['Order cancelled', 'failed'],
-        ['Cancellation email', 'done'],
+        ['Items put back', 'done'],
+        ['Email to you', 'done'],
       ]);
+      expect(track.body.order.finished).toBe(true);
       expect(track.body.order.firstName).toBe('Sam');
       expect(track.body.order).not.toHaveProperty('customerEmail');
       const inbox = await c.get('/store/inbox').expect(200);

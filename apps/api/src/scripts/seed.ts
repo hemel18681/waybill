@@ -30,7 +30,7 @@ export const PRODUCTS = [
   { id: 'lamp-desk', name: 'Clamp desk lamp', description: 'Warm LED, two brightness levels', price: 6900, stock: 40 },
   { id: 'bottle-steel', name: 'Steel bottle', description: '750 ml, keeps cold for a day', price: 3200, stock: 90 },
   { id: 'socks-wool', name: 'Wool hiking socks', description: 'Pack of two', price: 2400, stock: 150 },
-  { id: 'kettle-gooseneck', name: 'Gooseneck kettle', description: 'Last few in stock', price: 8900, stock: 2 },
+  { id: 'kettle-gooseneck', name: 'Gooseneck kettle', description: 'Small batch, 1 litre', price: 8900, stock: 2 },
 ];
 
 const NAMES = ['Ava Chen', 'Noah Patel', 'Mia Rahman', 'Leo Garcia', 'Zara Ali', 'Omar Haque', 'Ivy Brooks', 'Sam Okafor', 'Nina Kim', 'Ravi Das', 'Lena Weber', 'Tomas Silva'];
@@ -47,10 +47,12 @@ function rng(seed: number) {
 
 export async function seed(options: { reset?: boolean; orders?: number; now?: Date; env?: Record<string, string | undefined>; quiet?: boolean } = {}) {
   // History always runs on the in-memory bus: those events are done, there is nothing to send to SNS.
-  const config = loadConfig({ ...(options.env ?? process.env), BUS: 'memory', RUN_WORKERS: 'false', RUN_RELAY: 'false', VISIBILITY_TIMEOUT_SECONDS: '30' });
+  const config = loadConfig({ ...(options.env ?? process.env), BUS: 'memory', RUN_WORKERS: 'false', RUN_RELAY: 'false', VISIBILITY_TIMEOUT_SECONDS: '5' });
   const count = options.orders ?? 60;
-  const end = options.now ?? new Date();
-  const clock = new ManualClock(new Date(end.getTime() - 2 * 3600_000));
+  // History ends a minute before now, so nothing looks like it happened in the future.
+  const end = new Date((options.now ?? new Date()).getTime() - 60_000);
+  const start = end.getTime() - 2 * 3600_000;
+  const clock = new ManualClock(new Date(start));
   const app = await NestFactory.createApplicationContext(AppModule.forRoot(config, { clock, sleep: async (ms) => clock.advance(ms / 60_000) }), {
     logger: options.quiet ? false : ['error', 'warn'],
   });
@@ -61,14 +63,15 @@ export async function seed(options: { reset?: boolean; orders?: number; now?: Da
     if (n > 0 && !options.reset) throw new Error('This database already has orders. Run with --reset to replace them.');
     if (options.reset) {
       await db.exec(`delete from order_lines; delete from orders; delete from events; delete from processed; delete from handler_runs;
-        delete from payments; delete from provider_charges; delete from reservations; delete from stock_holds; delete from emails; delete from settings;`);
+        delete from payments; delete from provider_charges; delete from reservations; delete from stock_holds; delete from emails; delete from settings;
+        delete from alerts;`);
     }
 
     const email = (process.env.SEED_EMAIL ?? 'admin@waybill.dev').toLowerCase();
     const password = process.env.SEED_PASSWORD ?? 'waybill-demo-1';
     await db.query(
       `insert into users (email, name, password_hash) values ($1, $2, $3)
-       on conflict (email) do update set password_hash = excluded.password_hash`,
+       on conflict (email) do update set password_hash = excluded.password_hash, role = 'admin', disabled_at = null`,
       [email, 'Demo admin', await hashPassword(password)],
     );
     for (const p of PRODUCTS) {
@@ -85,8 +88,11 @@ export async function seed(options: { reset?: boolean; orders?: number; now?: Da
     const random = rng(42);
     const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
     const placed: string[] = [];
+    // Each order gets an even slot in the two hours; retries and slow cards use part of it.
+    const slot = (2 * 3600_000) / count;
     for (let i = 0; i < count; i++) {
-      clock.advance(120 / count);
+      const due = start + i * slot + slot * 0.2;
+      if (clock.now().getTime() < due) clock.advance((due - clock.now().getTime()) / 60_000);
       const lines = [{ productId: pick(PRODUCTS).id, qty: 1 + Math.floor(random() * 2) }];
       if (random() < 0.3) lines.push({ productId: pick(PRODUCTS).id, qty: 1 });
       const { order } = await orders.place({ customerName: pick(NAMES), customerEmail: DEMO_EMAIL, card: pick(CARDS), lines }, 'seed', `seed-${i}`);
@@ -96,7 +102,7 @@ export async function seed(options: { reset?: boolean; orders?: number; now?: Da
       await pipeline.settle();
       // Let the flaky cards' retries come round.
       for (let r = 0; r < 3; r++) {
-        clock.advance(0.6);
+        clock.advance(0.1);
         await pipeline.settle();
       }
     }

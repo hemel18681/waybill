@@ -1,18 +1,23 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
-import type { Me, User } from '@/lib/types';
+import type { Me, Role, User } from '@/lib/types';
+import { PageLoader } from './ui';
 
 interface Session {
   user: User | null;
-  /** True when someone can make changes; false for visitors of the public demo. */
+  /** Operators and admins can change things; viewers and visitors of the public demo only look. */
   canEdit: boolean;
+  isAdmin: boolean;
   publicDashboard: boolean;
+  /** Reads who is signed in again (after sign-out or a role change). */
+  refresh: () => Promise<Me>;
 }
 
 const SessionContext = createContext<Session | null>(null);
+const rank: Record<Role, number> = { viewer: 0, operator: 1, admin: 2 };
 
 /** Loads who is looking once. Visitors see the public demo read-only, or are sent to sign in. */
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -20,6 +25,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [me, setMe] = useState<Me>();
   const [failed, setFailed] = useState<string>();
+
+  const refresh = useCallback(async () => {
+    const m = await api<Me>('/auth/me');
+    setMe(m);
+    return m;
+  }, []);
 
   useEffect(() => {
     api<Me>('/auth/me')
@@ -34,24 +45,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   if (failed) {
     return (
-      <div style={{ padding: 40 }}>
-        <div className="notice notice-bad" role="alert">
-          {failed}{' '}
-          <button className="link-btn" onClick={() => window.location.reload()}>
+      <main className="standalone">
+        <div className="card standalone-card" role="alert">
+          <h1 style={{ fontSize: 22 }}>Waybill can't load right now</h1>
+          <p className="muted">{failed}</p>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>
             Try again
           </button>
         </div>
-      </div>
+      </main>
     );
   }
-  if (!me) {
-    return (
-      <p className="muted" role="status" style={{ padding: 40 }}>
-        Opening Waybill…
-      </p>
-    );
-  }
-  return <SessionContext.Provider value={{ user: me.user, canEdit: me.user !== null, publicDashboard: me.publicDashboard }}>{children}</SessionContext.Provider>;
+  if (!me) return <PageLoader label="Opening Waybill" />;
+  const role = me.user?.role;
+  return (
+    <SessionContext.Provider
+      value={{ user: me.user, canEdit: role ? rank[role] >= rank.operator : false, isAdmin: role === 'admin', publicDashboard: me.publicDashboard, refresh }}
+    >
+      {children}
+    </SessionContext.Provider>
+  );
 }
 
 export function useSession(): Session {

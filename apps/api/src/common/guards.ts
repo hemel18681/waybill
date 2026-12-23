@@ -1,20 +1,24 @@
-import { CanActivate, ExecutionContext, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { SessionsService } from '../auth/sessions.service';
 import { AppConfig, CONFIG } from '../config';
-import { IS_PUBLIC, READ_ONLY } from './decorators';
+import { SettingsService } from '../ops/settings.service';
+import { IS_PUBLIC, MIN_ROLE, READ_ONLY, Role, roleRank } from './decorators';
 import type { AppRequest } from './request';
+
+const ROLE_WORDS: Record<Role, string> = { viewer: 'a viewer', operator: 'an operator', admin: 'an admin' };
 
 /**
  * Global guard. Every route needs a signed-in user unless marked @Public().
- * Routes marked @Read() are open to visitors when the public demo is switched on;
- * anything that changes data always needs a session.
+ * Routes marked @Read() are open to visitors when the public dashboard is switched on;
+ * anything that changes data needs a session with a role high enough for it.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly sessions: SessionsService,
+    private readonly settings: SettingsService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -30,8 +34,13 @@ export class AuthGuard implements CanActivate {
     }
     const targets = [ctx.getHandler(), ctx.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
-    if (req.user) return true;
-    if (this.config.publicDashboard && this.reflector.getAllAndOverride<boolean>(READ_ONLY, targets)) return true;
+    const isRead = this.reflector.getAllAndOverride<boolean>(READ_ONLY, targets) ?? false;
+    if (req.user) {
+      const need = this.reflector.getAllAndOverride<Role>(MIN_ROLE, targets) ?? (isRead ? 'viewer' : 'operator');
+      if (roleRank(req.user.role) >= roleRank(need)) return true;
+      throw new ForbiddenException(`You are signed in as ${ROLE_WORDS[req.user.role]}, and this needs ${ROLE_WORDS[need]}. Ask an admin to change your role.`);
+    }
+    if (isRead && (await this.settings.get()).publicDashboard) return true;
     throw new UnauthorizedException('Please sign in');
   }
 }

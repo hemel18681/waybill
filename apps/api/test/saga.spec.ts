@@ -57,7 +57,7 @@ describe('order saga', () => {
     expect((await t.order(first)).status).toBe('confirmed');
     const order = await t.order(second);
     expect(order.status).toBe('cancelled');
-    expect(order.cancel_reason).toMatch(/Out of stock: kettle/);
+    expect(order.cancel_reason).toBe('Out of stock: Kettle');
     const [payment] = await t.db.query<{ status: string }>('select status from payments where order_id = $1', [second]);
     expect(payment.status).toBe('refunded');
     expect(await t.stock('kettle')).toEqual({ stock: 1, reserved: 1 });
@@ -136,8 +136,23 @@ describe('order saga', () => {
     expect(await t.bus.deadLetters('payments', 10)).toHaveLength(0);
   });
 
-  it('retries every payment after the provider comes back', async () => {
+  it('waits without using tries while the provider is off, then pays once it is back', async () => {
     await t.db.query(`insert into settings (key, value) values ('payment_provider_down', 'true')`);
+    const a = await t.place();
+    await t.settle();
+    for (let i = 0; i < 6; i++) await t.retryRound();
+    expect(await t.bus.deadLetters('payments', 10)).toHaveLength(0);
+    expect((await t.order(a)).status).toBe('pending');
+    const [{ failed }] = await t.db.query<{ failed: number }>(`select count(*)::int as failed from handler_runs where outcome = 'failed'`);
+    expect(failed).toBe(0);
+
+    await t.db.query(`update settings set value = 'false' where key = 'payment_provider_down'`);
+    await t.retryRound();
+    expect((await t.order(a)).status).toBe('confirmed');
+  });
+
+  it('dead-letters payments while the provider is off when waiting is turned off, and retries them after', async () => {
+    await t.db.query(`insert into settings (key, value) values ('payment_provider_down', 'true'), ('hold_while_provider_down', 'false')`);
     const a = await t.place();
     const b = await t.place();
     await t.settle();
@@ -215,7 +230,7 @@ describe('order saga', () => {
     const [payment] = await t.db.query<{ status: string }>('select status from payments where order_id = $1', [id]);
     expect(payment.status).toBe('refunded');
     expect(await t.stock('mug')).toEqual({ stock: 10, reserved: 0 });
-    await expect(t.orders.ship(id)).rejects.toThrow(/cancelled order can't be shipped/);
+    await expect(t.orders.ship(id)).rejects.toThrow(/already cancelled, so it can't be shipped/);
   });
 
   it('never charges an order that was cancelled before payments saw it', async () => {

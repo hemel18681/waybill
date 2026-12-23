@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useConfirm, useToast } from '@/components/feedback';
 import { useSession } from '@/components/session';
 import { BusyLabel, Empty, ErrorNote, EventName, LiveDot, Loading } from '@/components/ui';
 import { useData } from '@/components/use-data';
@@ -13,16 +14,15 @@ import type { DeadLetterRow, QueueName, QueueRow, QueuesView } from '@/lib/types
 
 export default function QueuesPage() {
   const { canEdit } = useSession();
-  const { data, error, reload } = useData<QueuesView>('/ops/queues', { pollMs: POLL_MS });
-  const [note, setNote] = useState<{ tone: 'good' | 'bad'; text: string }>();
+  const { data, error, reload, updatedAt } = useData<QueuesView>('/ops/queues', { pollMs: POLL_MS });
+  const toast = useToast();
 
   async function run(fn: () => Promise<string>) {
-    setNote(undefined);
     try {
-      setNote({ tone: 'good', text: await fn() });
+      toast(await fn());
       reload();
     } catch (e) {
-      setNote({ tone: 'bad', text: (e as Error).message });
+      toast((e as Error).message, 'bad');
     }
   }
 
@@ -31,7 +31,8 @@ export default function QueuesPage() {
     run(async () => {
       const paused = settings!.paused.includes(q) ? settings!.paused.filter((x) => x !== q) : [...settings!.paused, q];
       await api('/ops/settings', { method: 'PUT', body: { paused } });
-      return paused.includes(q) ? 'Paused. Messages wait in the queue and are not lost.' : 'Resumed.';
+      const label = data!.queues.find((x) => x.queue === q)!.label;
+      return paused.includes(q) ? `${label} paused. Its messages wait in the queue and are not lost.` : `${label} resumed.`;
     });
 
   return (
@@ -40,18 +41,14 @@ export default function QueuesPage() {
         <div>
           <h1>Queues</h1>
           <p>
-            Each worker reads its own queue. A message that fails {data?.maxReceives ?? 3} times is moved to that queue's dead letters, where you can retry or discard it.
+            Each worker reads its own queue. A message that fails {data?.maxReceives ?? 3} times is moved to that queue's{' '}
+            <Link href="/dead-letters">dead letters</Link>, where you can retry or discard it.
           </p>
         </div>
-        <LiveDot />
+        <LiveDot updatedAt={updatedAt} />
       </div>
       {error && !data && <ErrorNote message={error} onRetry={reload} />}
       {!data && !error && <Loading what="the queues" />}
-      {note && (
-        <div className={`notice notice-${note.tone}`} role="status" style={{ marginBottom: 16 }}>
-          {note.text}
-        </div>
-      )}
       {data && settings && (
         <div className="stack">
           {canEdit && (
@@ -69,7 +66,11 @@ export default function QueuesPage() {
                   run(async () => {
                     const down = !settings.paymentProviderDown;
                     await api('/ops/settings', { method: 'PUT', body: { paymentProviderDown: down } });
-                    return down ? 'The test payment provider is down. New payments will fail and retry.' : 'The test payment provider is back up.';
+                    return down
+                      ? settings.holdWhileProviderDown
+                        ? 'The test payment provider is off. New payments wait in their queue without using up tries.'
+                        : 'The test payment provider is off. New payments fail, retry, and end in the dead letters.'
+                      : 'The test payment provider is back on. Waiting payments go through now.';
                   })
                 }
               >
@@ -103,21 +104,31 @@ export default function QueuesPage() {
 }
 
 function QueueCard({ q, canEdit, canPause, onPause, onChanged }: { q: QueueRow; canEdit: boolean; canPause: boolean; onPause: () => void; onChanged: () => void }) {
-  const letters = useData<{ deadLetters: DeadLetterRow[] }>(q.deadLetters > 0 ? `/ops/queues/${q.queue}/dead-letters` : null);
+  const letters = useData<{ messages: DeadLetterRow[] }>(q.deadLetters > 0 ? `/ops/queues/${q.queue}/dead-letters` : null);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string>();
+  const confirm = useConfirm();
+  const toast = useToast();
 
   async function act(kind: 'redrive' | 'discard', ids?: string[]) {
-    if (kind === 'discard' && !window.confirm('Discard this message? It will not be processed.')) return;
+    let reason: string | null = '';
+    if (kind === 'discard') {
+      reason = await confirm({
+        title: 'Discard this message?',
+        body: 'It will not be processed. Its order stays where it is, so you may want to cancel the order too.',
+        confirm: 'Discard it',
+        danger: true,
+        reason: { label: 'Why (kept in the activity log)', placeholder: 'For example: a bug, fixed in the next release' },
+      });
+      if (reason === null) return;
+    }
     setBusy(true);
-    setMsg(undefined);
     try {
-      await api(`/ops/queues/${q.queue}/${kind}`, { body: ids ? { ids } : {} });
-      setMsg(kind === 'redrive' ? 'Sent back to the queue for another try.' : 'Discarded.');
+      const r = await api<{ moved?: number; discarded?: number }>(`/ops/queues/${q.queue}/${kind}`, { body: ids ? { ids, ...(reason ? { reason } : {}) } : {} });
+      toast(kind === 'redrive' ? `${r.moved === 1 ? 'One message' : `${r.moved} messages`} sent back to ${q.label} for another try.` : 'Discarded.');
       letters.reload();
       onChanged();
     } catch (e) {
-      setMsg((e as Error).message);
+      toast((e as Error).message, 'bad');
     } finally {
       setBusy(false);
     }
@@ -135,7 +146,10 @@ function QueueCard({ q, canEdit, canPause, onPause, onChanged }: { q: QueueRow; 
           <h2>{q.label}</h2>
           <p className="muted small">{QUEUE_ABOUT[q.queue]}</p>
         </div>
-        <span className={`badge badge-${state}`}>{badge}</span>
+        <span className={`state-tag state-${state}`}>
+          <i aria-hidden="true" />
+          {badge}
+        </span>
       </div>
       <div className="stats">
         <div>
@@ -147,7 +161,7 @@ function QueueCard({ q, canEdit, canPause, onPause, onChanged }: { q: QueueRow; 
           <strong className="num">{q.inFlight}</strong>
         </div>
         <div className={q.deadLetters > 0 ? 'bad' : ''}>
-          <span>Returned</span>
+          <span>Dead letters</span>
           <strong className="num">{q.deadLetters}</strong>
         </div>
         <div>
@@ -168,12 +182,6 @@ function QueueCard({ q, canEdit, canPause, onPause, onChanged }: { q: QueueRow; 
       <p className="muted small" style={{ margin: 0 }}>
         Last hour: {q.handledLastHour} handled, {q.failedLastHour} failed tries.
       </p>
-      {q.paused && <p className="small" style={{ margin: 0 }}>Paused. Messages wait here and are not lost.</p>}
-      {msg && (
-        <p className="small" role="status" style={{ margin: 0 }}>
-          {msg}
-        </p>
-      )}
       {q.deadLetters > 0 && (
         <div className="dead">
           {!letters.data ? (
@@ -182,22 +190,22 @@ function QueueCard({ q, canEdit, canPause, onPause, onChanged }: { q: QueueRow; 
             ) : (
               <Loading what="dead letters" />
             )
-          ) : letters.data.deadLetters.length === 0 ? (
+          ) : letters.data.messages.length === 0 ? (
             <Empty title="No dead letters">They were retried or discarded a moment ago.</Empty>
           ) : (
             <>
               <div className="card-head" style={{ marginBottom: 8 }}>
                 <h3>
-                  {letters.data.deadLetters.length} {letters.data.deadLetters.length === 1 ? 'dead letter' : 'dead letters'}
+                  {letters.data.messages.length} {letters.data.messages.length === 1 ? 'dead letter' : 'dead letters'}
                 </h3>
                 {canEdit && (
                   <button className="btn" disabled={busy} onClick={() => act('redrive')}>
-                    <BusyLabel busy={busy} idle={`Retry all ${letters.data.deadLetters.length}`} working="Retrying…" />
+                    <BusyLabel busy={busy} idle={`Retry all ${letters.data.messages.length}`} working="Retrying…" />
                   </button>
                 )}
               </div>
               <ul className="dead-list">
-                {letters.data.deadLetters.map((d) => (
+                {letters.data.messages.map((d) => (
                   <li key={d.messageId}>
                     <div style={{ minWidth: 0 }}>
                       <strong className="small">

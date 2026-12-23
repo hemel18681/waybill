@@ -2,27 +2,32 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { BarChart } from '@/components/charts';
+import { useToast } from '@/components/feedback';
 import { FlowMap } from '@/components/flow-map';
 import { useSession } from '@/components/session';
-import { BusyLabel, ErrorNote, Kpi, LiveDot, Loading, StatusPill } from '@/components/ui';
+import { BusyLabel, Empty, ErrorNote, Kpi, LiveDot, Loading, StatusPill } from '@/components/ui';
 import { useData } from '@/components/use-data';
 import { api } from '@/lib/api';
-import { bars } from '@/lib/flow';
-import { ago, duration } from '@/lib/format';
+import { ago, clock, duration } from '@/lib/format';
 import { POLL_MS } from '@/lib/nav';
 import type { OrderSummary, Overview } from '@/lib/types';
 
 export default function OverviewPage() {
   const { canEdit } = useSession();
+  const toast = useToast();
   const { data, error, reload, updatedAt } = useData<Overview>('/ops/overview', { pollMs: POLL_MS });
-  const latest = useData<{ total: number; orders: OrderSummary[] }>('/orders?limit=4', { pollMs: POLL_MS });
+  const latest = useData<{ total: number; orders: OrderSummary[] }>('/orders?limit=5', { pollMs: POLL_MS });
   const [switching, setSwitching] = useState(false);
 
   async function providerBackOn() {
     setSwitching(true);
     try {
       await api('/ops/settings', { method: 'PUT', body: { paymentProviderDown: false } });
+      toast('The test payment provider is back on. Waiting payments go through now.');
       reload();
+    } catch (e) {
+      toast((e as Error).message, 'bad');
     } finally {
       setSwitching(false);
     }
@@ -41,30 +46,16 @@ export default function OverviewPage() {
       {!data && !error && <Loading what="today's numbers" />}
       {data && (
         <div className="stack">
-          <div className="kpis">
-            <Kpi label="Orders today" value={data.today.total} />
-            <Kpi label="Confirmed" value={data.today.confirmed + data.today.shipped} tone="ok" />
-            <Kpi label="In progress" value={data.today.pending} />
-            <Kpi label="Time to confirm" value={duration(data.confirmMs.p50)} note={`Slowest 5%: ${duration(data.confirmMs.p95)}`} />
-            <Kpi
-              label="Dead letters"
-              value={data.deadLetters}
-              tone={data.deadLetters > 0 ? 'bad' : undefined}
-              note={data.deadLetters > 0 ? <Link href="/queues">Retry or discard</Link> : 'None waiting'}
-            />
-          </div>
-          {data.today.total === 0 && (
-            <div className="notice">
-              No orders yet today. <Link href="/store">Place a test order</Link> and watch it move through the queues below.
-            </div>
-          )}
           {data.settings.paymentProviderDown && (
             <div className="alert-ink" role="status">
               <span className="alert-mark" aria-hidden="true">
                 !
               </span>
               <div style={{ flex: 1 }}>
-                <strong>The test payment provider is switched off.</strong> Payments are piling up in their queue and will go through once it is back.
+                <strong>The test payment provider is switched off.</strong>{' '}
+                {data.settings.holdWhileProviderDown
+                  ? 'New payments wait in their queue without using up tries, and go through once it is back on.'
+                  : 'New payments fail, and after their last try they move to the dead letters, where you can retry them.'}
               </div>
               {canEdit ? (
                 <button className="link-on-ink" onClick={providerBackOn} disabled={switching}>
@@ -75,6 +66,44 @@ export default function OverviewPage() {
                   Open Queues
                 </Link>
               )}
+            </div>
+          )}
+          {(data.openAlerts > 0 || data.stuck > 0) && (
+            <div className="notice notice-warn">
+              {data.openAlerts > 0 && (
+                <>
+                  <Link href="/alerts">
+                    {data.openAlerts} open {data.openAlerts === 1 ? 'alert' : 'alerts'}
+                  </Link>
+                  {data.stuck > 0 ? '. ' : '.'}
+                </>
+              )}
+              {data.stuck > 0 && (
+                <>
+                  <Link href="/stuck">
+                    {data.stuck} {data.stuck === 1 ? 'order is' : 'orders are'} stuck in progress
+                  </Link>
+                  .
+                </>
+              )}
+            </div>
+          )}
+          <div className="kpis kpis-6">
+            <Kpi label="Orders today" value={data.today.total} note={data.today.successRate === null ? 'None decided yet' : `${Math.round(data.today.successRate * 100)}% went through`} />
+            <Kpi label="Confirmed" value={data.today.confirmed} tone="ok" note="Paid, waiting to ship" />
+            <Kpi label="Shipped" value={data.today.shipped} note="Payment taken" />
+            <Kpi label="Cancelled" value={data.today.cancelled} note={<Link href="/orders?status=cancelled">See why</Link>} />
+            <Kpi label="In progress" value={data.today.pending} note={data.stuck > 0 ? <Link href="/stuck">{data.stuck} stuck</Link> : `Time to confirm: ${duration(data.confirmMs.p50)}`} />
+            <Kpi
+              label="Dead letters"
+              value={data.deadLetters}
+              tone={data.deadLetters > 0 ? 'bad' : undefined}
+              note={data.deadLetters > 0 ? <Link href="/dead-letters">Retry or discard</Link> : 'None waiting'}
+            />
+          </div>
+          {data.today.total === 0 && (
+            <div className="notice">
+              No orders yet today. <Link href="/store">Place a test order</Link> and watch it move through the queues below.
             </div>
           )}
           <section className="card">
@@ -88,26 +117,22 @@ export default function OverviewPage() {
           </section>
           <div className="grid-auto">
             <section className="card">
-              <h2>Orders in the last 30 minutes</h2>
-              <p className="muted small" style={{ margin: '4px 0 14px' }}>
-                Grey bars are orders placed, red is the share that failed a step.
-              </p>
-              <div
-                className="bars"
-                role="img"
-                aria-label={`${data.series.reduce((s, x) => s + x.placed, 0)} orders in the last 30 minutes, ${data.series.reduce((s, x) => s + x.failed, 0)} cancelled`}
-              >
-                {bars(data.series, 104).map((b, i) => (
-                  <div key={i}>
-                    <span className="placed" style={{ height: Math.max(0, b.placed - b.failed) }} />
-                    <span className="failed" style={{ height: b.failed }} />
-                  </div>
-                ))}
+              <div className="card-head">
+                <h2>Orders in the last 30 minutes</h2>
+                <Link href="/metrics" className="small">
+                  More metrics
+                </Link>
               </div>
-              <div className="axis">
-                <span>30 min ago</span>
-                <span>Now</span>
-              </div>
+              <BarChart
+                height={120}
+                label={`${data.series.reduce((s, x) => s + x.placed, 0)} orders in the last 30 minutes, ${data.series.reduce((s, x) => s + x.failed, 0)} cancelled`}
+                series={[
+                  { key: 'ok', label: 'Went through or in progress', tone: 'placed' },
+                  { key: 'failed', label: 'Cancelled', tone: 'failed' },
+                ]}
+                points={data.series.map((p) => ({ label: clock(p.at).slice(0, 5), values: { ok: p.placed - p.failed, failed: p.failed } }))}
+                axis={['30 min ago', 'Now']}
+              />
             </section>
             <section className="card">
               <div className="card-head">
@@ -117,36 +142,23 @@ export default function OverviewPage() {
                 </Link>
               </div>
               {latest.data && latest.data.orders.length === 0 ? (
-                <p className="muted small">
-                  None yet. <Link href="/store">Place a test order</Link>.
-                </p>
+                <Empty title="No orders yet">
+                  <Link href="/store">Place a test order</Link>.
+                </Empty>
               ) : !latest.data ? (
                 <Loading what="orders" />
               ) : (
-                <table className="data compact">
-                  <thead>
-                    <tr>
-                      <th>Order</th>
-                      <th>Status</th>
-                      <th>Placed</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {latest.data.orders.map((o) => (
-                      <tr key={o.id}>
-                        <td className="primary">
-                          <Link href={`/orders/${o.id}`}>
-                            #{o.number} {o.customerName}
-                          </Link>
-                        </td>
-                        <td data-label="Status">
-                          <StatusPill status={o.status} />
-                        </td>
-                        <td data-label="Placed">{ago(o.createdAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <ul className="mini-list">
+                  {latest.data.orders.map((o) => (
+                    <li key={o.id}>
+                      <Link href={`/orders/${o.id}`}>
+                        #{o.number} {o.customerName}
+                      </Link>
+                      <StatusPill status={o.status} />
+                      <span className="muted small num">{ago(o.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
           </div>

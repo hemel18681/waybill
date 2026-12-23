@@ -7,6 +7,7 @@ import { ManualClock } from '../src/common/clock';
 import { hashPassword } from '../src/common/crypto';
 import { loadConfig } from '../src/config';
 import { DB, Db } from '../src/db/db';
+import type { AlertSender } from '../src/ops/monitor.service';
 import { OrdersService } from '../src/orders/orders.service';
 import { PipelineService } from '../src/pipeline/pipeline.service';
 import { configureApp } from '../src/setup';
@@ -27,7 +28,7 @@ export const TEST_PRODUCTS = [
  * Postgres server in TEST_DATABASE_URL (created here, dropped after). The bus is the in-memory one
  * and nothing runs on a timer: tests call `settle()` and move the clock themselves.
  */
-export async function startApp(env: Record<string, string> = {}) {
+export async function startApp(env: Record<string, string> = {}, overrides: { alertSender?: AlertSender } = {}) {
   const server = process.env.TEST_DATABASE_URL;
   let dropDatabase: (() => Promise<void>) | undefined;
   let databaseUrl: string | undefined;
@@ -67,6 +68,7 @@ export async function startApp(env: Record<string, string> = {}) {
         sleep: async (ms) => {
           sleeps.push(ms);
         },
+        alertSender: overrides.alertSender ?? (async () => 'Delivered (test)'),
       }),
     ],
   }).compile();
@@ -138,6 +140,9 @@ export class TestClient {
     const r = this.agent.post(`/api${path}`).set('Content-Type', 'application/json').set('Origin', APP_URL);
     for (const [k, v] of Object.entries(headers)) r.set(k, v);
     return r.send(body);
+  }
+  patch(path: string, body: object = {}) {
+    return this.agent.patch(`/api${path}`).set('Content-Type', 'application/json').set('Origin', APP_URL).send(body);
   }
   put(path: string, body: object = {}) {
     return this.agent.put(`/api${path}`).set('Content-Type', 'application/json').set('Origin', APP_URL).send(body);

@@ -2,17 +2,36 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { Empty, ErrorNote, EventName, Loading } from '@/components/ui';
+import { Empty, ErrorNote, EventName, LiveDot, Loading } from '@/components/ui';
 import { useData } from '@/components/use-data';
-import { clock, EVENT_LABEL, producerLabel } from '@/lib/format';
+import { dayTime, describeEvent, EVENT_LABEL, producerLabel } from '@/lib/format';
 import { POLL_MS } from '@/lib/nav';
 import type { EventRow } from '@/lib/types';
 
+interface EventsPage {
+  types: string[];
+  events: EventRow[];
+  newer: boolean;
+  older: boolean;
+  notFound?: string;
+  names?: Record<string, string>;
+}
+
+const PAGE = 50;
+
 export default function EventsPage() {
   const [type, setType] = useState('');
-  const [before, setBefore] = useState<number>();
-  const query = new URLSearchParams({ limit: '100', ...(type ? { type } : {}), ...(before ? { before: String(before) } : {}) });
-  const { data, error, reload } = useData<{ types: string[]; events: EventRow[] }>(`/ops/events?${query}`, { pollMs: before ? undefined : POLL_MS });
+  const [q, setQ] = useState('');
+  const [cursor, setCursor] = useState<{ before?: number; after?: number }>({});
+  const live = !cursor.before && !cursor.after;
+  const query = new URLSearchParams({
+    limit: String(PAGE),
+    ...(type ? { type } : {}),
+    ...(q.trim() ? { q: q.trim() } : {}),
+    ...(cursor.before ? { before: String(cursor.before) } : {}),
+    ...(cursor.after ? { after: String(cursor.after) } : {}),
+  });
+  const { data, error, reload, updatedAt } = useData<EventsPage>(`/ops/events?${query}`, { pollMs: live ? POLL_MS : undefined });
 
   return (
     <>
@@ -21,6 +40,7 @@ export default function EventsPage() {
           <h1>Event log</h1>
           <p>Every event, newest first. Nothing is ever edited; the log is the record of what happened.</p>
         </div>
+        {live ? <LiveDot updatedAt={updatedAt} /> : <span className="muted small">Paused while you look at older events</span>}
       </div>
       <div className="toolbar">
         <label className="sr-only" htmlFor="type">
@@ -31,7 +51,7 @@ export default function EventsPage() {
           value={type}
           onChange={(e) => {
             setType(e.target.value);
-            setBefore(undefined);
+            setCursor({});
           }}
         >
           <option value="">All events</option>
@@ -41,19 +61,29 @@ export default function EventsPage() {
             </option>
           ))}
         </select>
-        {before && (
-          <button className="btn" onClick={() => setBefore(undefined)}>
-            Back to newest
-          </button>
-        )}
+        <label className="search-label">
+          <span className="sr-only">Order number</span>
+          <input
+            className="search"
+            type="search"
+            inputMode="numeric"
+            placeholder="Order number, like 66"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setCursor({});
+            }}
+          />
+        </label>
       </div>
       {error && <ErrorNote message={error} onRetry={reload} />}
       {!data && !error && <Loading what="events" />}
-      {data && data.events.length === 0 && (
+      {data?.notFound && <div className="notice notice-warn">{data.notFound}.</div>}
+      {data && !data.notFound && data.events.length === 0 && (
         <div className="card">
-          <Empty title={type ? 'No events of this type yet' : 'No events yet'}>
-            {type ? 'Pick another type, or ' : ''}
-            <Link href="/store">place a test order</Link> and its events appear here.
+          <Empty title={type || q ? 'No events match' : 'No events yet'}>
+            {type || q ? 'Try another type or order number. ' : ''}
+            <Link href="/store">Place a test order</Link> and its events appear here.
           </Empty>
         </div>
       )}
@@ -65,8 +95,8 @@ export default function EventsPage() {
                 <th>Event</th>
                 <th>Order</th>
                 <th>From</th>
-                <th>Time</th>
-                <th>Data</th>
+                <th>When</th>
+                <th>What it says</th>
               </tr>
             </thead>
             <tbody>
@@ -74,27 +104,35 @@ export default function EventsPage() {
                 <tr key={e.id}>
                   <td className="primary">
                     <EventName type={e.type} />
-                    <span className="cell-sub">{e.type}</span>
                   </td>
                   <td data-label="Order">{e.orderNumber !== null ? <Link href={`/orders/${e.orderId}`}>#{e.orderNumber}</Link> : 'None'}</td>
                   <td data-label="From">{producerLabel(e.producer)}</td>
-                  <td data-label="Time" className="num">
-                    {clock(e.occurredAt)}
+                  <td data-label="When" className="num">
+                    {dayTime(e.occurredAt)}
                   </td>
-                  <td data-label="Data" className="hide-phone">
-                    <code className="mono">{JSON.stringify(e.data).slice(0, 80)}</code>
+                  <td data-label="What it says" className="event-says">
+                    {describeEvent(e.type, e.data, data.names)}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {data.events.length === 100 && (
-            <div style={{ padding: 10 }}>
-              <button className="btn" onClick={() => setBefore(data.events.at(-1)!.seq)}>
-                Older events
+          <div className="table-foot">
+            <span>{live ? `The ${data.events.length} newest events` : `${data.events.length} events`}</span>
+            <span className="actions">
+              <button className="btn" disabled={!data.newer} onClick={() => setCursor(data.events[0] ? { after: data.events[0].seq } : {})}>
+                Newer
               </button>
-            </div>
-          )}
+              {!live && (
+                <button className="btn" onClick={() => setCursor({})}>
+                  Newest
+                </button>
+              )}
+              <button className="btn" disabled={!data.older} onClick={() => setCursor({ before: data.events.at(-1)!.seq })}>
+                Older
+              </button>
+            </span>
+          </div>
         </div>
       )}
     </>

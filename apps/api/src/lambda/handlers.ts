@@ -45,7 +45,7 @@ export function sqsHandler(queue: QueueName) {
     for (const record of event.Records) {
       const attempt = Number(record.attributes.ApproximateReceiveCount ?? '1');
       const result = await processMessage({ db, clock: systemClock, slowPaymentMs }, queue, record.body, attempt);
-      if (result.outcome === 'failed') {
+      if (result.outcome === 'failed' || result.outcome === 'held') {
         console.warn(JSON.stringify({ level: 'warn', queue, messageId: record.messageId, attempt, error: result.error }));
         failures.push({ itemIdentifier: record.messageId });
       }

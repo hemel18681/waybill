@@ -42,6 +42,7 @@ export function PageLoader({ label = 'Loading' }: { label?: string }) {
 }
 
 export function StatusPill({ status }: { status: OrderStatus }) {
+  if (!STATUS_LABEL[status]) return null;
   return <span className={`pill ${statusTone(status)}`}>{STATUS_LABEL[status]}</span>;
 }
 
@@ -144,5 +145,44 @@ export function Field({ label, hint, error, htmlFor, children }: { label: string
         </span>
       )}
     </div>
+  );
+}
+
+/** "21 to 40 of 66 orders" with Newer and Older buttons. Pages are counted from 0. */
+export function Pager({ page, pageSize, total, shown, noun, onPage }: { page: number; pageSize: number; total: number; shown: number; noun: [string, string]; onPage: (p: number) => void }) {
+  const from = total === 0 ? 0 : page * pageSize + 1;
+  const to = page * pageSize + shown;
+  const last = Math.max(0, Math.ceil(total / pageSize) - 1);
+  return (
+    <div className="table-foot">
+      <span>
+        {total <= pageSize ? `${total} ${total === 1 ? noun[0] : noun[1]}` : `${from} to ${to} of ${total} ${noun[1]}`}
+      </span>
+      {total > pageSize && (
+        <span className="actions">
+          <button className="btn" disabled={page === 0} onClick={() => onPage(page - 1)}>
+            Newer
+          </button>
+          <span className="small muted num">
+            Page {page + 1} of {last + 1}
+          </span>
+          <button className="btn" disabled={page >= last} onClick={() => onPage(page + 1)}>
+            Older
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** A small yes/no switch with its label, for settings and alert rules. */
+export function Toggle({ checked, onChange, label, disabled, id }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; disabled?: boolean; id?: string }) {
+  return (
+    <button type="button" id={id} role="switch" aria-checked={checked} className="toggle" disabled={disabled} onClick={() => onChange(!checked)}>
+      <span className="toggle-track" aria-hidden="true">
+        <span className="toggle-knob" />
+      </span>
+      <span>{label}</span>
+    </button>
   );
 }

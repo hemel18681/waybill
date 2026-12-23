@@ -22,7 +22,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           rel="stylesheet"
         />
       </head>
-      <body>{children}</body>
+      {/* Browser extensions add attributes to <body> before React loads; that is not an app error. */}
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

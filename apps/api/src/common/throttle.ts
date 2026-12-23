@@ -10,6 +10,6 @@ export function setRateLimits(limits: { perMinute: number; strictPerMinute: numb
   strictLimit = limits.strictPerMinute;
 }
 
-/** Sign-in and recipe tests (which fetch other sites): the routes worth guessing or abusing. */
+/** Sign-in, password changes and test store checkouts: the routes worth guessing or abusing. */
 export const strictRateLimit = () => strictLimit;
 export const defaultRateLimit = () => defaultLimit;
