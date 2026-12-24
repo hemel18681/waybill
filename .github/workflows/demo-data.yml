@@ -47,7 +47,7 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         env:
           NODE_ENV: production
-          APP_URL: https://waybill-demo.vercel.app
+          APP_URL: https://waybill-orders-demo.vercel.app
           # The admin sign-in is not published on the live demo (visitors look without signing in).
           # Set WAYBILL_ADMIN_PASSWORD to choose it; otherwise each run picks a random one nobody knows.
           ADMIN_PASSWORD: ${{ secrets.WAYBILL_ADMIN_PASSWORD }}

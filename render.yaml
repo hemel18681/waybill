@@ -27,7 +27,7 @@ services:
       - key: DATABASE_URL
         sync: false # Neon connection string
       - key: APP_URL
-        value: https://waybill-demo.vercel.app
+        value: https://waybill-orders-demo.vercel.app
       - key: BUS
         value: memory
       - key: RUN_WORKERS
