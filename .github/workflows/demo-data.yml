@@ -46,7 +46,9 @@ jobs:
       - name: Load the demo data
         if: steps.check.outputs.skip != 'true'
         env:
-          NODE_ENV: production
+          # The seed drives the workers itself on a manual clock (RUN_WORKERS=false), which the
+          # production check refuses, so it runs in development mode against the live DATABASE_URL.
+          NODE_ENV: development
           APP_URL: https://waybill-orders-demo.vercel.app
           # The admin sign-in is not published on the live demo (visitors look without signing in).
           # Set WAYBILL_ADMIN_PASSWORD to choose it; otherwise each run picks a random one nobody knows.
