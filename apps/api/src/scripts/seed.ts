@@ -57,6 +57,7 @@ export async function seed(options: { reset?: boolean; orders?: number; now?: Da
     logger: options.quiet ? false : ['error', 'warn'],
   });
   const say = (line: string) => !options.quiet && console.log(line);
+  let restoreAutoCancel: (() => Promise<void>) | null = null;
   try {
     const db = app.get<Db>(DB);
     const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from orders');
@@ -66,6 +67,22 @@ export async function seed(options: { reset?: boolean; orders?: number; now?: Da
         delete from payments; delete from provider_charges; delete from reservations; delete from stock_holds; delete from emails; delete from settings;
         delete from alerts;`);
     }
+
+    // A live API may be running against this database (the nightly demo reset). Its monitor would
+    // auto-cancel these orders, whose timestamps are hours old, before this script finishes them,
+    // so auto-cancel is off while the history is written and back to its default afterwards.
+    const hadAutoCancel = await db.query<{ value: unknown }>(`select value from settings where key = 'auto_cancel_minutes'`);
+    await db.query(
+      `insert into settings (key, value) values ('auto_cancel_minutes', '0'::jsonb)
+       on conflict (key) do update set value = excluded.value, updated_at = now()`,
+    );
+    restoreAutoCancel = async () => {
+      if (hadAutoCancel.length) {
+        await db.query(`update settings set value = $1::jsonb, updated_at = now() where key = 'auto_cancel_minutes'`, [JSON.stringify(hadAutoCancel[0].value)]);
+      } else {
+        await db.query(`delete from settings where key = 'auto_cancel_minutes'`);
+      }
+    };
 
     const email = (process.env.SEED_EMAIL ?? 'admin@waybill.dev').toLowerCase();
     const password = process.env.SEED_PASSWORD ?? 'waybill-demo-1';
@@ -119,6 +136,7 @@ export async function seed(options: { reset?: boolean; orders?: number; now?: Da
     say(`Sign in as ${email} with password ${password === 'waybill-demo-1' ? 'waybill-demo-1' : '(SEED_PASSWORD)'}.`);
     return { orders: placed, summary };
   } finally {
+    await restoreAutoCancel?.().catch((err) => console.error(`Could not turn auto-cancel back on: ${err instanceof Error ? err.message : err}`));
     await app.close();
   }
 }
