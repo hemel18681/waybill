@@ -1,0 +1,63 @@
+name: Demo data
+
+# Fills the live demo database with products and two hours of real order history,
+# and resets it every night so the public demo always looks fresh.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: seed (empty database only) or reset (replace all orders)
+        type: choice
+        options: [reset, seed]
+        default: reset
+  schedule:
+    - cron: '0 21 * * *' # 3:00 AM in Dhaka
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-data
+  cancel-in-progress: false
+
+jobs:
+  demo-data:
+    runs-on: ubuntu-latest
+    environment: Production
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - name: Skip when the database is not set up yet
+        id: check
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL is not set in the Production environment, so there is nothing to seed."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.skip != 'true'
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --workspace apps/api --include-workspace-root=false
+        if: steps.check.outputs.skip != 'true'
+      - name: Load the demo data
+        if: steps.check.outputs.skip != 'true'
+        env:
+          NODE_ENV: production
+          APP_URL: https://waybill-demo.vercel.app
+          # The admin sign-in is not published on the live demo (visitors look without signing in).
+          # Set WAYBILL_ADMIN_PASSWORD to choose it; otherwise each run picks a random one nobody knows.
+          ADMIN_PASSWORD: ${{ secrets.WAYBILL_ADMIN_PASSWORD }}
+          ACTION: ${{ github.event.inputs.action || 'reset' }}
+        run: |
+          SEED_PASSWORD="${ADMIN_PASSWORD:-$(openssl rand -base64 24)}"
+          echo "::add-mask::$SEED_PASSWORD"
+          export SEED_PASSWORD
+          if [ "$ACTION" = "reset" ]; then
+            npm run seed -w apps/api -- --reset
+          else
+            npm run seed -w apps/api
+          fi

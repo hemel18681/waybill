@@ -1,0 +1,51 @@
+# Render Blueprint for the public demo API (free web service).
+# New > Blueprint on Render, pick this repository, then paste the database URL it asks for.
+# The demo runs the in-memory bus (SNS and SQS stand-ins inside the API), so it needs no AWS
+# account; the AWS setup in infra/terraform stays for a real deploy.
+# The dashboard runs on Vercel (apps/web) with API_ORIGIN pointing here.
+services:
+  - type: web
+    name: waybill-api
+    runtime: node
+    plan: free
+    region: virginia # next to the Neon database (aws-us-east-1)
+    branch: main
+    buildCommand: npm ci --include=dev --workspace apps/api --include-workspace-root=false && npm run build -w apps/api
+    startCommand: npm run start -w apps/api
+    healthCheckPath: /api/health
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - apps/api/**
+        - package-lock.json
+        - render.yaml
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # Neon connection string
+      - key: APP_URL
+        value: https://waybill-demo.vercel.app
+      - key: BUS
+        value: memory
+      - key: RUN_WORKERS
+        value: "true"
+      - key: RUN_RELAY
+        value: "true"
+      # Public portfolio demo: anyone can look and place test orders; changes need a sign-in.
+      - key: PUBLIC_DASHBOARD
+        value: "true"
+      - key: STORE
+        value: "true"
+      # All visitors together, so a public demo can't be flooded.
+      - key: STORE_HOURLY_CAP
+        value: "200"
+      - key: BURST_SIZE
+        value: "10"
+      # The browser reaches the API through Vercel, which forwards /api.
+      - key: TRUST_PROXY
+        value: "1"
+      - key: COOKIE_SECURE
+        value: "true"
