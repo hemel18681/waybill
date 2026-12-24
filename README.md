@@ -41,7 +41,9 @@ To rebrand it, change the name in `package.json`, `apps/web/app/layout.tsx`, `ap
 
 ## Screenshots
 
-Screenshots and a live demo link are coming soon. To see it now, follow the [quick start](#quick-start): it runs locally in a few minutes with no accounts.
+**Live demo:** [waybill-orders-demo.vercel.app](https://waybill-orders-demo.vercel.app). Anyone can watch the dashboard and place test orders in the store; the data resets every night. The demo runs the in-memory bus on free tiers (Vercel, Render, Neon), so the first request after a quiet spell can take up to a minute while the API wakes up.
+
+Screenshots are coming soon. To run it yourself, follow the [quick start](#quick-start): it runs locally in a few minutes with no accounts.
 
 <!-- Add images to docs/screenshots/ and list them here, for example:
 ![Dashboard](docs/screenshots/dashboard.png) -->
