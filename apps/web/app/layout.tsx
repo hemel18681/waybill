@@ -1,3 +1,4 @@
+import { Analytics } from '@vercel/analytics/next';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
@@ -23,7 +24,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       {/* Browser extensions add attributes to <body> before React loads; that is not an app error. */}
-      <body suppressHydrationWarning>{children}</body>
+      <body suppressHydrationWarning>
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }
