@@ -10,7 +10,7 @@ const app = (path: string) => new URL(`../app/${path}`, import.meta.url);
 const read = (path: string) => readFileSync(app(path), 'utf8');
 
 const SCREENS: { page: string; title: string; titleFrom: string }[] = [
-  { page: '(app)/page.tsx', title: 'Overview', titleFrom: '(app)/layout.tsx' },
+  { page: '(app)/page.tsx', title: 'Waybill: event-driven order processing on AWS, live demo', titleFrom: '(app)/layout.tsx' },
   { page: '(app)/orders/page.tsx', title: 'Orders', titleFrom: '(app)/orders/layout.tsx' },
   { page: '(app)/orders/[id]/page.tsx', title: 'Order', titleFrom: '(app)/orders/[id]/layout.tsx' },
   { page: '(app)/queues/page.tsx', title: 'Queues', titleFrom: '(app)/queues/layout.tsx' },
@@ -36,7 +36,7 @@ const SCREENS: { page: string; title: string; titleFrom: string }[] = [
 test('every screen in the plan has a page and its own tab title', () => {
   for (const s of SCREENS) {
     assert.ok(existsSync(app(s.page)), `missing ${s.page}`);
-    assert.match(read(s.titleFrom), new RegExp(`(title|default): '${s.title}'`), `${s.titleFrom} should set the title "${s.title}"`);
+    assert.match(read(s.titleFrom), new RegExp(`(title|default|absolute): '${s.title}'`), `${s.titleFrom} should set the title "${s.title}"`);
   }
   assert.match(read('layout.tsx'), /template: '%s \| Waybill'/);
 });
