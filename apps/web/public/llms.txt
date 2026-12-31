@@ -1,0 +1,19 @@
+# Waybill
+
+> Event-driven order processing on AWS (API Gateway, SNS, SQS, Lambda) with a live operations dashboard. A portfolio project by Asif Uddin Ahmed Hemel, a full-stack engineer working with Node.js, NestJS, Docker and AWS.
+
+The live demo is open to everyone: watch the dashboard and place test orders in the store. Demo data resets every night.
+
+## Pages
+
+- [Overview](https://waybill-orders-demo.vercel.app/): live dashboard of the order pipeline
+- [How it works](https://waybill-orders-demo.vercel.app/how-it-works): the architecture, retries, dead letters and the outbox
+- [Test store](https://waybill-orders-demo.vercel.app/store): place a test order and follow it
+- [Queues](https://waybill-orders-demo.vercel.app/queues): one SQS queue per worker, with dead letters
+- [Outbox](https://waybill-orders-demo.vercel.app/outbox): the transactional outbox relay
+- [Dead letters](https://waybill-orders-demo.vercel.app/dead-letters): messages that failed every try
+
+## Source and author
+
+- [Source code on GitHub](https://github.com/hemel18681/waybill)
+- [Asif Uddin Ahmed Hemel, portfolio](https://hemel18681.netlify.app)

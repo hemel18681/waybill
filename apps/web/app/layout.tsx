@@ -1,12 +1,21 @@
 import { Analytics } from '@vercel/analytics/next';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { DESCRIPTION, SEO_TITLE, SITE_NAME, SITE_URL, jsonLd } from '@/lib/seo';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: { default: 'Waybill', template: '%s | Waybill' },
-  description: 'Event-driven order processing on AWS: queues, retries and dead letters you can watch.',
-  robots: { index: false, follow: false },
+  metadataBase: new URL(SITE_URL),
+  title: { default: SEO_TITLE, template: '%s | Waybill' },
+  description: DESCRIPTION,
+  applicationName: SITE_NAME,
+  authors: [{ name: 'Asif Uddin Ahmed Hemel', url: 'https://hemel18681.netlify.app' }],
+  keywords: ['event-driven architecture', 'AWS SQS', 'AWS SNS', 'dead letter queue', 'outbox pattern', 'NestJS', 'order processing demo'],
+  // './' gives every page its own address as the canonical one.
+  alternates: { canonical: './' },
+  openGraph: { type: 'website', siteName: SITE_NAME, title: SEO_TITLE, description: DESCRIPTION, url: './', locale: 'en_US' },
+  twitter: { card: 'summary_large_image', title: SEO_TITLE, description: DESCRIPTION },
+  robots: { index: true, follow: true },
 };
 
 export const viewport: Viewport = { themeColor: '#15202b', width: 'device-width', initialScale: 1 };
@@ -25,6 +34,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       {/* Browser extensions add attributes to <body> before React loads; that is not an app error. */}
       <body suppressHydrationWarning>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd()) }} />
         {children}
         <Analytics />
       </body>

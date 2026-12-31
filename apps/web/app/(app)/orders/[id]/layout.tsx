@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
-export const metadata = { title: { default: 'Order', template: '%s | Waybill' } };
+// Kept out of search: personal, admin or single-record pages.
+export const metadata = { title: { default: 'Order', template: '%s | Waybill' }, robots: { index: false, follow: true } };
 
 export default function Layout({ children }: { children: ReactNode }) {
   return children;

@@ -3,7 +3,10 @@ import type { ReactNode } from 'react';
 import { ToastProvider } from '@/components/feedback';
 import { Brand } from '@/components/ui';
 
-export const metadata = { title: { default: 'Test store', template: '%s | Waybill' } };
+export const metadata = {
+  title: { default: 'Test store', template: '%s | Waybill' },
+  description: 'A small test store that places real orders into the Waybill pipeline with test cards, so you can follow each one on the dashboard.',
+};
 
 /** The shopper's side: a tiny store that places real orders into the pipeline with test cards. */
 export default function StoreLayout({ children }: { children: ReactNode }) {
